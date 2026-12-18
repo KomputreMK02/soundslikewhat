@@ -134,7 +134,7 @@
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const API='https://api.spotify.com/v1';
 const SCOPES='user-library-read playlist-read-private playlist-read-collaborative';
-const K={tok:'gnm_tok',client:'gnm_client',pkce:'gnm_pkce',artists:'gnm_artists_v1',tracks:'gnm_tracks_v1'};
+const K={tok:'gnm_tok',client:'gnm_client',pkce:'gnm_pkce',artists:'gnm_artists_v1',tracks:'gnm_tracks_v1',complete:'gnm_complete'};
 const REDIRECT=location.origin+location.pathname;
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 function prog(t,frac){const p=$('#prog');if(p)p.textContent=t||'';const pb=$('#progbar');if(pb){pb.classList.toggle('on',frac!=null);if(frac!=null)pb.querySelector('i').style.width=Math.round(frac*100)+'%';}}
@@ -193,11 +193,12 @@ function loadCache(){
 }
 function saveArtists(){try{localStorage.setItem(K.artists,JSON.stringify(ARTISTS));}catch(e){}}
 function saveTracks(){try{localStorage.setItem(K.tracks,JSON.stringify(TRACKS));}catch(e){}}
+let _lastSave=0;function saveTracksThrottled(){const n=Date.now();if(n-_lastSave>1200){_lastSave=n;saveTracks();}}
 function mapTrack(t){return {id:t.id,name:t.name,artists:(t.artists||[]).filter(a=>a&&a.id).map(a=>({id:a.id,name:a.name}))};}
 
 async function fetchLiked(push){
   let url=API+'/me/tracks?limit=50',n=0;
-  while(url){const r=await api(url);if(!r||!r.ok){prog('Fehler Liked Songs ('+(r?r.status:'?')+')');return;}const j=await r.json();(j.items||[]).forEach(it=>{const t=it.track;if(t&&t.id&&t.type!=='episode')push(mapTrack(t));});n+=(j.items||[]).length;prog('Liked Songs: '+n);url=j.next;}
+  while(url){const r=await api(url);if(!r||!r.ok){prog('Fehler Liked Songs ('+(r?r.status:'?')+')');return;}const j=await r.json();(j.items||[]).forEach(it=>{const t=it.track;if(t&&t.id&&t.type!=='episode')push(mapTrack(t));});n+=(j.items||[]).length;prog('Liked Songs: '+n);saveTracksThrottled();url=j.next;}
 }
 async function fetchPlaylists(push){
   let purl=API+'/me/playlists?limit=50',pls=[];
@@ -207,7 +208,7 @@ async function fetchPlaylists(push){
     const pl=pls[i];
     let url=API+'/playlists/'+pl.id+'/items?limit=100&fields='+encodeURIComponent('items(item(id,name,type,artists(id,name))),next');
     let g=0;
-    while(url){const r=await api(url);if(!r||!r.ok)break;const j=await r.json();const items=j.items||[];if(!items.length&&g===0)break;items.forEach(it=>{const t=it.item||it.track;if(t&&t.id&&t.type!=='episode')push(mapTrack(t));});g++;url=j.next;prog('Playlist '+(i+1)+'/'+pls.length+': '+(pl.name||''));}
+    while(url){const r=await api(url);if(!r||!r.ok)break;const j=await r.json();const items=j.items||[];if(!items.length&&g===0)break;items.forEach(it=>{const t=it.item||it.track;if(t&&t.id&&t.type!=='episode')push(mapTrack(t));});g++;url=j.next;prog('Playlist '+(i+1)+'/'+pls.length+': '+(pl.name||''));saveTracksThrottled();}
   }
 }
 async function fetchArtistGenres(){
@@ -221,6 +222,7 @@ async function fetchArtistGenres(){
     else{ARTISTS[id]=ARTISTS[id]||{name:'',genres:[]};}
     done++;
     if(done%25===0)saveArtists();
+    if(done%50===0){try{compute();render();buildList();}catch(e){}}
     prog('Künstler-Genres: '+done+'/'+total,total?done/total:1);
     await sleep(110);
   }
@@ -228,7 +230,7 @@ async function fetchArtistGenres(){
 }
 async function scan(full){
   if(!await ensureTok()){prog('Erst verbinden.');return;}
-  cancelScan=false;$('#btnScan').disabled=true;$('#btnRefresh').disabled=true;
+  cancelScan=false;localStorage.removeItem(K.complete);$('#btnScan').disabled=true;$('#btnRefresh').disabled=true;$('#hint').style.display='none';
   const seen={};const push=t=>{if(!seen[t.id]){seen[t.id]=1;TRACKS.push(t);}};
   if(full){TRACKS=[];}else{TRACKS.forEach(t=>seen[t.id]=1);}
   prog('Lade Liked Songs…',0);
@@ -238,6 +240,7 @@ async function scan(full){
   prog('Songs gesamt: '+TRACKS.length+' – lade Genres…');
   await fetchArtistGenres();
   compute();render();buildList();
+  if(!cancelScan)localStorage.setItem(K.complete,'1');
   prog(GENRES.length+' Genres · '+TRACKS.length+' Songs ✓');
   $('#btnScan').disabled=false;$('#btnRefresh').disabled=false;$('#search').disabled=false;
   $('#hint').style.display='none';
@@ -268,7 +271,7 @@ function compute(){
   });
   GENRES=Object.keys(gt).map(g=>({g,count:gt[g].size,tracks:[...gt[g]],color:colorFor(g),x:0,y:0,vx:0,vy:0,r:0}));
   GENRES.sort((a,b)=>b.count-a.count);
-  GMAP={};GENRES.forEach(n=>GMAP[n.g]=n);
+  const _old=GMAP||{};GMAP={};GENRES.forEach(n=>GMAP[n.g]=n);
   const maxc=GENRES.length?GENRES[0].count:1;
   GENRES.forEach(n=>{n.r=8+26*Math.sqrt(n.count/maxc);});
   // Kanten: pro Genre die stärksten Nachbarn (Top 6), dedupe
@@ -276,9 +279,11 @@ function compute(){
   Object.keys(co).forEach(k=>{const [a,b]=k.split('\u0001');if(!GMAP[a]||!GMAP[b])return;(nbr[a]||(nbr[a]=[])).push({o:b,w:co[k]});(nbr[b]||(nbr[b]=[])).push({o:a,w:co[k]});});
   const eset={};EDGES=[];
   Object.keys(nbr).forEach(a=>{nbr[a].sort((x,y)=>y.w-x.w);nbr[a].slice(0,6).forEach(e=>{const key=a<e.o?a+'\u0001'+e.o:e.o+'\u0001'+a;if(!eset[key]){eset[key]=1;EDGES.push({a,b:e.o,w:e.w});}});});
-  // Startpositionen: Kreis, größere Genres mittiger
-  const R=Math.min(stageW(),stageH())*0.42||320;
-  GENRES.forEach((n,i)=>{const ang=i*2.399963;const rad=R*Math.sqrt(i/Math.max(1,GENRES.length));n.x=stageW()/2+rad*Math.cos(ang);n.y=stageH()/2+rad*Math.sin(ang);});
+  // Positionen: bestehende Knoten behalten ihre Lage, neue starten nahe der Mitte
+  const _cx=stageW()/2,_cy=stageH()/2;let _anyOld=false;
+  GENRES.forEach(n=>{const o=_old[n.g];if(o&&isFinite(o.x)){n.x=o.x;n.y=o.y;n.vx=o.vx||0;n.vy=o.vy||0;n._new=false;_anyOld=true;}else{n._new=true;}});
+  if(!_anyOld){const R=Math.min(stageW(),stageH())*0.42||320;GENRES.forEach((n,i)=>{const ang=i*2.399963;const rad=R*Math.sqrt(i/Math.max(1,GENRES.length));n.x=_cx+rad*Math.cos(ang);n.y=_cy+rad*Math.sin(ang);});}
+  else{GENRES.forEach(n=>{if(n._new){const a=Math.random()*6.283,rd=30+Math.random()*150;n.x=_cx+rd*Math.cos(a);n.y=_cy+rd*Math.sin(a);n.vx=0;n.vy=0;}});}
   startSim();
 }
 
@@ -424,6 +429,8 @@ window.addEventListener('resize',()=>{if(GENRES.length){/* keep */}});
   loadCache();
   if(TRACKS.length&&Object.keys(ARTISTS).length){compute();render();buildList();$('#hint').style.display='none';prog('Aus Cache: '+GENRES.length+' Genres · '+TRACKS.length+' Songs');}
   updUI();
+  const _connected=!!(tok()&&tok().access_token);
+  if(_connected&&TRACKS.length&&localStorage.getItem(K.complete)!=='1'){prog('Unvollständiger Scan – setze automatisch fort…');setTimeout(()=>scan(false),400);}
 })();
 </script>
 </body>

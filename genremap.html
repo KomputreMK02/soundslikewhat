@@ -334,14 +334,17 @@ let _colorFrame=0;
 // Farbe = gemessene Verwandtschaft in den HSL-Farbraum übersetzt:
 // die 2D-Relatedness-Einbettung (aus Co-Occurrence) -> X-Achse=Farbton, Y-Achse=Helligkeit.
 function colorByPosition(){
-  if(!GENRES.length)return;
-  let minX=1e9,maxX=-1e9,minY=1e9,maxY=-1e9;
-  GENRES.forEach(n=>{if(n.x<minX)minX=n.x;if(n.x>maxX)maxX=n.x;if(n.y<minY)minY=n.y;if(n.y>maxY)maxY=n.y;});
-  const w=Math.max(1,maxX-minX),h=Math.max(1,maxY-minY);
-  GENRES.forEach(n=>{
-    if(n.g==='(ohne Genre)')n.color='hsl(0,0%,48%)';
-    else{const hue=Math.round(((n.x-minX)/w)*340);const light=Math.round(46+((n.y-minY)/h)*24);n.color='hsl('+hue+',64%,'+light+'%)';}
-    const el=nodeEls[n.g];if(el){const t=el._tx||(el.querySelector&&el.querySelector('text'));if(t)t.style.fill=n.color;}
+  const n=GENRES.length;if(!n)return;
+  // Rang-basiert: Genres gleichmäßig über das volle Spektrum verteilen (x->Farbton, y->Helligkeit)
+  const idx=GENRES.map((g,i)=>i);
+  const hueRank=new Array(n),ligRank=new Array(n);
+  idx.slice().sort((a,b)=>GENRES[a].x-GENRES[b].x).forEach((id,r)=>hueRank[id]=r);
+  idx.slice().sort((a,b)=>GENRES[a].y-GENRES[b].y).forEach((id,r)=>ligRank[id]=r);
+  const d=Math.max(1,n-1);
+  GENRES.forEach((g,i)=>{
+    if(g.g==='(ohne Genre)')g.color='hsl(0,0%,48%)';
+    else{const hue=Math.round(hueRank[i]/d*344);const light=Math.round(42+ligRank[i]/d*32);g.color='hsl('+hue+',68%,'+light+'%)';}
+    const el=nodeEls[g.g];if(el){const t=el._tx||(el.querySelector&&el.querySelector('text'));if(t)t.style.fill=g.color;}
   });
 }
 function compute(){
@@ -365,7 +368,7 @@ function compute(){
   GENRES.sort((a,b)=>b.count-a.count);
   const _old=GMAP||{};GMAP={};GENRES.forEach(n=>GMAP[n.g]=n);
   const maxc=GENRES.length?GENRES[0].count:1;
-  GENRES.forEach(n=>{n.fs=Math.max(9,Math.min(120,n.count*1.15));n.r=Math.min(170,Math.max(n.fs*0.7,n.g.length*n.fs*0.27))+5;});
+  GENRES.forEach(n=>{n.fs=Math.max(10,Math.min(40,10+4.2*Math.log2(n.count+1)));n.r=Math.min(150,Math.max(n.fs*0.7,n.g.length*n.fs*0.3))+5;});
   // Kanten: pro Genre die stärksten Nachbarn (Top 6), dedupe
   const nbr={};
   Object.keys(co).forEach(k=>{const [a,b]=k.split('\u0001');if(!GMAP[a]||!GMAP[b])return;(nbr[a]||(nbr[a]=[])).push({o:b,w:co[k]});(nbr[b]||(nbr[b]=[])).push({o:a,w:co[k]});});

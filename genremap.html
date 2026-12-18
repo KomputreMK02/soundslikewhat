@@ -374,6 +374,7 @@ function compute(){
   Object.keys(co).forEach(k=>{const [a,b]=k.split('\u0001');if(!GMAP[a]||!GMAP[b])return;(nbr[a]||(nbr[a]=[])).push({o:b,w:co[k]});(nbr[b]||(nbr[b]=[])).push({o:a,w:co[k]});});
   const eset={};EDGES=[];
   Object.keys(nbr).forEach(a=>{nbr[a].sort((x,y)=>y.w-x.w);nbr[a].slice(0,6).forEach(e=>{const key=a<e.o?a+'\u0001'+e.o:e.o+'\u0001'+a;if(!eset[key]){eset[key]=1;EDGES.push({a,b:e.o,w:e.w});}});});
+  EMAXW=EDGES.reduce((m,e)=>Math.max(m,e.w),1);
   // Positionen: bestehende Knoten behalten ihre Lage, neue starten nahe der Mitte
   const _cx=stageW()/2,_cy=stageH()/2;let _anyOld=false;
   GENRES.forEach(n=>{const o=_old[n.g];if(o&&isFinite(o.x)){n.x=o.x;n.y=o.y;n.vx=o.vx||0;n.vy=o.vy||0;n._new=false;_anyOld=true;}else{n._new=true;}});
@@ -383,20 +384,25 @@ function compute(){
 }
 
 /* ---------------- Force-Layout ---------------- */
-let alpha=1, RAF=null;
+let alpha=1, RAF=null, EMAXW=1;
 function stageW(){return $('#stage').clientWidth||800;}
 function stageH(){return $('#stage').clientHeight||600;}
 function startSim(){alpha=1;if(!RAF)loop();}
 function step(){
-  const cx=stageW()/2, cy=stageH()/2, n=GENRES.length;
-  // Abstoßung (stärker => mehr Luft zwischen den Namen)
-  for(let i=0;i<n;i++){const a=GENRES[i];for(let j=i+1;j<n;j++){const b=GENRES[j];let dx=a.x-b.x,dy=a.y-b.y,d2=dx*dx+dy*dy||0.01;const minD=a.r+b.r+14;let f=2600/d2;if(d2<minD*minD){f+=(minD-Math.sqrt(d2))*0.08/Math.sqrt(d2);}const fx=dx*f,fy=dy*f;a.vx+=fx;a.vy+=fy;b.vx-=fx;b.vy-=fy;}}
-  // Kanten anziehen (länger + weicher => lockerer, weniger "Seilspannung")
-  EDGES.forEach(e=>{const a=GMAP[e.a],b=GMAP[e.b];if(!a||!b)return;let dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy)||0.01;const target=120+160/(1+e.w);const s=Math.min(0.028,0.005+e.w*0.0018);const f=(d-target)*s/d;a.vx+=dx*f;a.vy+=dy*f;b.vx-=dx*f;b.vy-=dy*f;});
-  // Zentrumsgravitation (etwas schwächer)
-  GENRES.forEach(nd=>{nd.vx+=(cx-nd.x)*0.0032;nd.vy+=(cy-nd.y)*0.0032;});
-  // Integration (mehr Dämpfung => weniger Nachschwingen)
-  GENRES.forEach(nd=>{if(nd===DRAG)return;nd.vx*=0.83;nd.vy*=0.83;nd.x+=nd.vx*alpha;nd.y+=nd.vy*alpha;});
+  const cx=stageW()/2, cy=stageH()/2, n=GENRES.length, mw=EMAXW||1;
+  // Abstoßung: skaliert mit Label-Größe + harte Kollision (Titel sollen sich nicht überlagern)
+  for(let i=0;i<n;i++){const a=GENRES[i];for(let j=i+1;j<n;j++){const b=GENRES[j];
+    let dx=a.x-b.x,dy=a.y-b.y,d2=dx*dx+dy*dy||0.01,d=Math.sqrt(d2);
+    let f=(700+(a.r+b.r)*11)/d2;
+    const minD=a.r+b.r+6;if(d<minD)f+=(minD-d)*0.22/d;
+    const fx=dx*f,fy=dy*f;a.vx+=fx;a.vy+=fy;b.vx-=fx;b.vy-=fy;}}
+  // Anziehung: proportional zum Verwandtschaftsgrad (w normiert auf Maximum)
+  EDGES.forEach(e=>{const a=GMAP[e.a],b=GMAP[e.b];if(!a||!b)return;const rel=e.w/mw;
+    let dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy)||0.01;
+    const target=90+130*(1-rel);const s=Math.min(0.05,0.008+0.05*rel);
+    const f=(d-target)*s/d;a.vx+=dx*f;a.vy+=dy*f;b.vx-=dx*f;b.vy-=dy*f;});
+  GENRES.forEach(nd=>{nd.vx+=(cx-nd.x)*0.003;nd.vy+=(cy-nd.y)*0.003;});
+  GENRES.forEach(nd=>{if(nd===DRAG)return;nd.vx*=0.84;nd.vy*=0.84;nd.x+=nd.vx*alpha;nd.y+=nd.vy*alpha;});
 }
 function loop(){step();step();alpha*=0.994;if(alpha<0.02)alpha=0.02;renderPositions();RAF=requestAnimationFrame(loop);}
 

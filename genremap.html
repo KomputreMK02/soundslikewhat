@@ -39,8 +39,7 @@
   #stage{flex:1 1 auto;position:relative;min-width:0;overflow:hidden;background:radial-gradient(ellipse at 50% 40%, #0d0d16 0%, #07070a 70%)}
   #gsvg{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
   #gsvg.drag{cursor:grabbing}
-  .node circle{cursor:pointer}
-  .node text{font-size:10px;fill:#eee;pointer-events:none;text-anchor:middle;paint-order:stroke;stroke:#000;stroke-width:3px;stroke-linejoin:round}
+  .node text{cursor:pointer;text-anchor:middle;paint-order:stroke;stroke:#000;stroke-width:3px;stroke-linejoin:round}
   .edge{stroke:#2a2a38;stroke-width:1;fill:none}
   #tip{position:absolute;pointer-events:none;background:#000c;border:1px solid var(--line);border-radius:6px;padding:5px 8px;font-size:11px;color:#eee;display:none;z-index:5;white-space:nowrap}
   #side{flex:0 0 300px;max-width:42%;background:var(--panel);border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
@@ -306,6 +305,26 @@ function genresOfTrack(t){
   return set;
 }
 function colorFor(g){let h=0;for(let i=0;i<g.length;i++)h=(h*31+g.charCodeAt(i))>>>0;const hue=h%360;const sat=55+(h>>3)%30;const lig=52+(h>>6)%12;return 'hsl('+hue+','+sat+'%,'+lig+'%)';}
+function assignColors(){
+  // Verwandtschafts-Cluster via Label-Propagation auf den Kanten (deterministisch)
+  const adj={};GENRES.forEach(n=>adj[n.g]=[]);
+  EDGES.forEach(e=>{if(adj[e.a]&&adj[e.b]){adj[e.a].push(e.b);adj[e.b].push(e.a);}});
+  const order=GENRES.map(n=>n.g);
+  const label={};order.forEach(g=>label[g]=g);
+  for(let it=0;it<12;it++){let ch=false;for(const g of order){const cnt={};(adj[g]||[]).forEach(o=>{cnt[label[o]]=(cnt[label[o]]||0)+1;});let best=label[g],bw=0;for(const l in cnt){if(cnt[l]>bw||(cnt[l]===bw&&l<best)){bw=cnt[l];best=l;}}if(bw>0&&best!==label[g]){label[g]=best;ch=true;}}if(!ch)break;}
+  const groups={};order.forEach(g=>{(groups[label[g]]||(groups[label[g]]=[])).push(g);});
+  const keys=Object.keys(groups).sort((a,b)=>groups[b].length-groups[a].length);
+  const hueOf={};keys.forEach((k,i)=>{hueOf[k]=Math.round((i*137.508))%360;}); // goldener Winkel -> gut verteilte Farbtöne
+  keys.forEach(k=>{
+    const members=groups[k];
+    const hub=members.reduce((a,b)=>(GMAP[b].count>GMAP[a].count?b:a),members[0]);
+    const dist={};dist[hub]=0;const q=[hub];
+    while(q.length){const cur=q.shift();(adj[cur]||[]).forEach(o=>{if(label[o]===k&&dist[o]==null){dist[o]=dist[cur]+1;q.push(o);}});}
+    const hue=hueOf[k];
+    members.forEach(g=>{const d=(dist[g]==null?3:dist[g]);const L=Math.min(80,50+d*7);const S=Math.max(42,74-d*7);GMAP[g].color='hsl('+hue+','+S+'%,'+L+'%)';});
+  });
+  const no=GMAP['(ohne Genre)'];if(no)no.color='hsl(0,0%,48%)';
+}
 function compute(){
   const gt={};           // g -> Set(trackId)
   const NO='(ohne Genre)';
@@ -323,16 +342,17 @@ function compute(){
       co[k]=(co[k]||0)+1;
     }
   });
-  GENRES=Object.keys(gt).map(g=>({g,count:gt[g].size,tracks:[...gt[g]],color:colorFor(g),x:0,y:0,vx:0,vy:0,r:0}));
+  GENRES=Object.keys(gt).map(g=>({g,count:gt[g].size,tracks:[...gt[g]],color:'#8aa',fs:14,x:0,y:0,vx:0,vy:0,r:0}));
   GENRES.sort((a,b)=>b.count-a.count);
   const _old=GMAP||{};GMAP={};GENRES.forEach(n=>GMAP[n.g]=n);
   const maxc=GENRES.length?GENRES[0].count:1;
-  GENRES.forEach(n=>{n.r=8+26*Math.sqrt(n.count/maxc);});
+  GENRES.forEach(n=>{n.fs=12+22*Math.sqrt(n.count/maxc);n.r=n.fs*0.78+3;});
   // Kanten: pro Genre die stärksten Nachbarn (Top 6), dedupe
   const nbr={};
   Object.keys(co).forEach(k=>{const [a,b]=k.split('\u0001');if(!GMAP[a]||!GMAP[b])return;(nbr[a]||(nbr[a]=[])).push({o:b,w:co[k]});(nbr[b]||(nbr[b]=[])).push({o:a,w:co[k]});});
   const eset={};EDGES=[];
   Object.keys(nbr).forEach(a=>{nbr[a].sort((x,y)=>y.w-x.w);nbr[a].slice(0,6).forEach(e=>{const key=a<e.o?a+'\u0001'+e.o:e.o+'\u0001'+a;if(!eset[key]){eset[key]=1;EDGES.push({a,b:e.o,w:e.w});}});});
+  assignColors();
   // Positionen: bestehende Knoten behalten ihre Lage, neue starten nahe der Mitte
   const _cx=stageW()/2,_cy=stageH()/2;let _anyOld=false;
   GENRES.forEach(n=>{const o=_old[n.g];if(o&&isFinite(o.x)){n.x=o.x;n.y=o.y;n.vx=o.vx||0;n.vy=o.vy||0;n._new=false;_anyOld=true;}else{n._new=true;}});
@@ -374,10 +394,8 @@ function render(){
   nodeEls={};
   GENRES.forEach(nd=>{
     const g=document.createElementNS('http://www.w3.org/2000/svg','g');g.setAttribute('class','node');
-    const c=document.createElementNS('http://www.w3.org/2000/svg','circle');c.setAttribute('r',nd.r);c.setAttribute('fill',nd.color);c.setAttribute('fill-opacity','0.85');c.setAttribute('stroke','#0008');c.setAttribute('stroke-width','1');
-    const tx=document.createElementNS('http://www.w3.org/2000/svg','text');tx.textContent=nd.g;tx.setAttribute('dy','0.32em');
-    if(nd.r<13)tx.style.display='none';
-    g.appendChild(c);g.appendChild(tx);g._nd=nd;gNodes.appendChild(g);nodeEls[nd.g]=g;
+    const tx=document.createElementNS('http://www.w3.org/2000/svg','text');tx.textContent=nd.g;tx.setAttribute('dy','0.32em');tx.style.fontSize=(nd.fs||14)+'px';tx.style.fill=nd.color;
+    g.appendChild(tx);g._nd=nd;g._tx=tx;gNodes.appendChild(g);nodeEls[nd.g]=g;
     g.addEventListener('pointerdown',e=>onNodeDown(e,nd));
     g.addEventListener('pointerenter',e=>showTip(e,nd));
     g.addEventListener('pointermove',e=>moveTip(e));
@@ -397,7 +415,7 @@ function applyVB(){if(gRoot)gRoot.setAttribute('transform','translate('+VB.x+','
   const svg=$('#gsvg');let panning=false,sx,sy,ox,oy,movedP=false;
   svg.addEventListener('pointerdown',e=>{if(e.target.closest('.node'))return;panning=true;movedP=false;sx=e.clientX;sy=e.clientY;ox=VB.x;oy=VB.y;svg.classList.add('drag');svg.setPointerCapture(e.pointerId);});
   svg.addEventListener('pointermove',e=>{if(!panning)return;VB.x=ox+(e.clientX-sx);VB.y=oy+(e.clientY-sy);if(Math.hypot(e.clientX-sx,e.clientY-sy)>4)movedP=true;applyVB();});
-  svg.addEventListener('pointerup',e=>{panning=false;svg.classList.remove('drag');});
+  svg.addEventListener('pointerup',e=>{if(panning&&!movedP)clearSel();panning=false;svg.classList.remove('drag');});
   svg.addEventListener('wheel',e=>{e.preventDefault();const r=svg.getBoundingClientRect();const mx=e.clientX-r.left,my=e.clientY-r.top;const f=e.deltaY<0?1.12:0.89;const nk=Math.max(0.2,Math.min(6,VB.k*f));const wx=(mx-VB.x)/VB.k,wy=(my-VB.y)/VB.k;VB.k=nk;VB.x=mx-wx*VB.k;VB.y=my-wy*VB.k;applyVB();},{passive:false});
 })();
 
@@ -430,10 +448,9 @@ function buildList(){
 }
 function selectGenre(g,play){
   SEL=g;const nd=GMAP[g];if(!nd)return;
-  // highlight
-  GENRES.forEach(o=>{const el=nodeEls[o.g];if(!el)return;const c=el.querySelector('circle');const on=(o.g===g);c.setAttribute('fill-opacity',on?'1':'0.25');c.setAttribute('stroke',on?'#fff':'#0008');c.setAttribute('stroke-width',on?'2':'1');});
+  // highlight (Text)
   const rel=new Set([g]);EDGES.forEach(e=>{if(e.a===g)rel.add(e.b);if(e.b===g)rel.add(e.a);});
-  GENRES.forEach(o=>{if(rel.has(o.g)){const el=nodeEls[o.g];if(el)el.querySelector('circle').setAttribute('fill-opacity',o.g===g?'1':'0.7');}});
+  GENRES.forEach(o=>{const el=nodeEls[o.g];if(!el)return;const t=el._tx||el.querySelector('text');if(!t)return;const on=(o.g===g),near=rel.has(o.g);t.setAttribute('opacity',on?'1':(near?'0.9':'0.16'));t.setAttribute('font-weight',on?'700':'400');});
   EDGES.forEach(e=>{if(e._el)e._el.setAttribute('stroke',(e.a===g||e.b===g)?nd.color:'#2a2a38');});
   // center camera on node
   focusNode(nd);
@@ -452,6 +469,7 @@ function selectGenre(g,play){
   });
   if(play)playRandom(g);
 }
+function clearSel(){SEL=null;GENRES.forEach(o=>{const el=nodeEls[o.g];if(!el)return;const t=el._tx||el.querySelector('text');if(t){t.setAttribute('opacity','1');t.setAttribute('font-weight','400');}});EDGES.forEach(e=>{if(e._el)e._el.setAttribute('stroke','#2a2a38');});const info=$('#info');if(info){info.classList.remove('on');info.innerHTML='';}buildList();}
 function focusNode(nd){const r=$('#gsvg').getBoundingClientRect();VB.k=Math.max(VB.k,1);VB.x=r.width/2-nd.x*VB.k;VB.y=r.height/2-nd.y*VB.k;applyVB();}
 function playRandom(g){const nd=GMAP[g];if(!nd||!nd.tracks.length)return;const id=nd.tracks[(Math.random()*nd.tracks.length)|0];playTrack(id);}
 

@@ -296,6 +296,7 @@
   <button id="btnGraph">Graph</button>
   <button id="btnSpotify">Spotify</button>
   <button id="btnData">Speichern / Laden</button>
+  <button id="btnGenreMap" title="Genre-Karte deiner Bibliothek">Genre-Karte ↗</button>
   <button id="btnExport" class="primary">Export</button>
 </div>
 
@@ -888,6 +889,7 @@ $('#btnFamPanel').onclick=e=>{togglePanel('#famPanel',e.target);if($('#famPanel'
 $('#btnCheck').onclick=e=>{togglePanel('#checkPanel',e.target);if($('#checkPanel').style.display==='block')buildCheck();};
 $('#btnGraph').onclick=e=>{togglePanel('#graphPanel',e.target);if(graphVisible()){buildGraph();setTimeout(graphSelectFromList,80);}};
 $('#btnSpotify').onclick=e=>{togglePanel('#spotifyPanel',e.target);updSpotifyUI();};
+if($('#btnGenreMap'))$('#btnGenreMap').onclick=()=>{location.href='genremap.html';};
 function mSyncChrome(){const open=$('#main')&&$('#main').classList.contains('sideopen');document.body.classList.toggle('sheetopen',!!open);const g=(typeof graphVisible==='function'&&graphVisible());const l=$('#mViewToggleLabel');if(l)l.textContent=g?'Liste':'Graph';const fab=$('#mViewToggle');if(fab)fab.classList.toggle('on',g);}
 function mDrawer(open){const tb=$('#maintoolbar'),sc=$('#mScrim');if(tb)tb.classList.toggle('open',open);if(sc)sc.classList.toggle('on',open);}
 function mCloseSheet(){$$('.panel').forEach(x=>x.style.display='none');['#btnFamPanel','#btnCheck','#btnGraph','#btnData','#btnSpotify'].forEach(id=>{const b=$(id);if(b)b.classList.remove('on');});const m=$('#main');if(m)m.classList.remove('sideopen');mSyncChrome();if(selId!=null){const r=document.querySelector('#list .row[data-i="'+selId+'"]');if(r&&r.scrollIntoView)setTimeout(()=>{try{r.scrollIntoView({block:'center'});}catch(e){}},50);}}

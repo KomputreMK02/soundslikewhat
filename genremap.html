@@ -245,17 +245,17 @@ async function fetchArtistGenres(){
   const nameById={};
   TRACKS.forEach(t=>t.artists.forEach(a=>{if(a.id&&a.name)nameById[a.id]=a.name;}));
   const need=Object.keys(nameById).filter(id=>!(ARTISTS[id]&&ARTISTS[id].genres));
-  const total=need.length;let done=0,fails=0;
+  const total=need.length;let done=0,fails=0,lastRender=0;
   for(const id of need){
     if(cancelScan)return fails;
     try{const g=await mbGenres(nameById[id]);ARTISTS[id]={name:nameById[id],genres:g||[]};}
     catch(e){fails++;}
     done++;
-    if(done%10===0)saveArtists();
-    if(done%20===0){try{compute();render();buildList();}catch(e){}}
+    if(done%8===0)saveArtists();
+    if(Date.now()-lastRender>2500){lastRender=Date.now();try{compute();render();buildList();}catch(e){}}
     prog('Genres (MusicBrainz): '+done+'/'+total+(fails?' ('+fails+' Fehler – werden später erneut versucht)':''),total?done/total:1);
   }
-  saveArtists();return fails;
+  saveArtists();try{compute();render();buildList();}catch(e){}return fails;
 }
 async function scan(full){
   if(!await ensureTok()){prog('Erst verbinden.');return;}

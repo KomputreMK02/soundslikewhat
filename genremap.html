@@ -83,6 +83,15 @@
   .gchip{font-size:10px;padding:1px 7px;border-radius:9px;color:#07070a;white-space:nowrap}
   .gchip.none{background:#3a3a44;color:#bbb}
   .gchip.wait{background:#20332d;color:#7fe6c8}
+  /* Genre-Beschreibungs-Popup */
+  #genrePopup{position:absolute;left:14px;bottom:14px;max-width:340px;background:rgba(10,10,16,.97);border:1px solid var(--line);border-radius:11px;padding:12px 14px;display:none;z-index:9;box-shadow:0 8px 28px rgba(0,0,0,.55)}
+  #genrePopup.on{display:block}
+  #genrePopup h4{margin:0 0 2px;font-size:15px;color:#fff;padding-right:18px}
+  #genrePopup .gp-sub{font-size:11px;color:var(--sub);margin-bottom:7px}
+  #genrePopup .gp-desc{font-size:12px;line-height:1.5;color:#dfe;max-height:160px;overflow:auto}
+  #genrePopup .gp-more{display:inline-block;margin-top:7px;font-size:11px}
+  #genrePopup .gp-close{position:absolute;right:7px;top:6px;cursor:pointer;color:var(--sub);font-size:14px;border:0;background:none;padding:2px 7px}
+  #genrePopup .gp-close:hover{color:#fff}
 </style>
 </head>
 <body>
@@ -126,6 +135,7 @@
     <svg id="gsvg"></svg>
     <div id="songlist"></div>
     <div id="tip"></div>
+    <div id="genrePopup"></div>
     <div id="hint">
       <b>genre map</b><br>
       Verbinde dich mit Spotify und scanne deine Bibliothek.<br>
@@ -340,7 +350,7 @@ function compute(){
   GENRES.sort((a,b)=>b.count-a.count);
   const _old=GMAP||{};GMAP={};GENRES.forEach(n=>GMAP[n.g]=n);
   const maxc=GENRES.length?GENRES[0].count:1;
-  GENRES.forEach(n=>{n.fs=Math.max(9,Math.min(64,n.count*1.1));n.r=n.fs*0.72+3;});
+  GENRES.forEach(n=>{n.fs=Math.max(9,Math.min(120,n.count*1.15));n.r=n.fs*0.6+3;});
   // Kanten: pro Genre die stärksten Nachbarn (Top 6), dedupe
   const nbr={};
   Object.keys(co).forEach(k=>{const [a,b]=k.split('\u0001');if(!GMAP[a]||!GMAP[b])return;(nbr[a]||(nbr[a]=[])).push({o:b,w:co[k]});(nbr[b]||(nbr[b]=[])).push({o:a,w:co[k]});});
@@ -411,7 +421,7 @@ function applyVB(){if(gRoot)gRoot.setAttribute('transform','translate('+VB.x+','
   svg.addEventListener('pointerdown',e=>{if(e.target.closest('.node'))return;panning=true;movedP=false;sx=e.clientX;sy=e.clientY;ox=VB.x;oy=VB.y;svg.classList.add('drag');svg.setPointerCapture(e.pointerId);});
   svg.addEventListener('pointermove',e=>{if(!panning)return;VB.x=ox+(e.clientX-sx);VB.y=oy+(e.clientY-sy);if(Math.hypot(e.clientX-sx,e.clientY-sy)>4)movedP=true;applyVB();});
   svg.addEventListener('pointerup',e=>{if(panning&&!movedP)clearSel();panning=false;svg.classList.remove('drag');});
-  svg.addEventListener('wheel',e=>{e.preventDefault();const r=svg.getBoundingClientRect();const mx=e.clientX-r.left,my=e.clientY-r.top;const f=e.deltaY<0?1.12:0.89;const nk=Math.max(0.2,Math.min(6,VB.k*f));const wx=(mx-VB.x)/VB.k,wy=(my-VB.y)/VB.k;VB.k=nk;VB.x=mx-wx*VB.k;VB.y=my-wy*VB.k;applyVB();},{passive:false});
+  svg.addEventListener('wheel',e=>{e.preventDefault();const r=svg.getBoundingClientRect();const mx=e.clientX-r.left,my=e.clientY-r.top;const f=e.deltaY<0?1.12:0.89;const nk=Math.max(0.05,Math.min(6,VB.k*f));const wx=(mx-VB.x)/VB.k,wy=(my-VB.y)/VB.k;VB.k=nk;VB.x=mx-wx*VB.k;VB.y=my-wy*VB.k;applyVB();},{passive:false});
 })();
 
 /* node drag + click */
@@ -462,9 +472,10 @@ function selectGenre(g,play){
     d.querySelector('.ti').textContent=t.name+' — '+t.artists.map(a=>a.name).join(', ');
     d.onclick=()=>playTrack(id);info.appendChild(d);
   });
+  showGenrePopup(g);
   if(play)playRandom(g);
 }
-function clearSel(){SEL=null;GENRES.forEach(o=>{const el=nodeEls[o.g];if(!el)return;const t=el._tx||el.querySelector('text');if(t){t.setAttribute('opacity','1');t.setAttribute('font-weight','400');}});EDGES.forEach(e=>{if(e._el)e._el.setAttribute('stroke','#2a2a38');});const info=$('#info');if(info){info.classList.remove('on');info.innerHTML='';}buildList();}
+function clearSel(){SEL=null;GENRES.forEach(o=>{const el=nodeEls[o.g];if(!el)return;const t=el._tx||el.querySelector('text');if(t){t.setAttribute('opacity','1');t.setAttribute('font-weight','400');}});EDGES.forEach(e=>{if(e._el)e._el.setAttribute('stroke','#2a2a38');});const info=$('#info');if(info){info.classList.remove('on');info.innerHTML='';}const pp=$('#genrePopup');if(pp)pp.classList.remove('on');buildList();}
 function focusNode(nd){const r=$('#gsvg').getBoundingClientRect();VB.k=Math.max(VB.k,1);VB.x=r.width/2-nd.x*VB.k;VB.y=r.height/2-nd.y*VB.k;applyVB();}
 function playRandom(g){const nd=GMAP[g];if(!nd||!nd.tracks.length)return;const id=nd.tracks[(Math.random()*nd.tracks.length)|0];playTrack(id);}
 
@@ -496,6 +507,39 @@ function buildSongList(){
 let _lastListR=0;
 function maybeListRefresh(){if(viewMode!=='list')return;const n=Date.now();if(n-_lastListR>1200){_lastListR=n;buildSongList();}}
 function refreshViews(){try{compute();render();buildList();if(viewMode==='list')buildSongList();}catch(e){}}
+
+/* ---------------- Genre-Beschreibung (Wikipedia) ---------------- */
+function loadDesc(){try{return JSON.parse(localStorage.getItem('gnm_desc_v1'))||{};}catch(e){return {};}}
+function saveDesc(d){try{localStorage.setItem('gnm_desc_v1',JSON.stringify(d));}catch(e){}}
+async function wiki(title){
+  try{const r=await fetch('https://en.wikipedia.org/api/rest_v1/page/summary/'+encodeURIComponent(title)+'?redirect=true');
+    if(!r.ok)return null;const j=await r.json();
+    if(j.type&&(''+j.type).indexOf('disambiguation')>=0)return null;
+    if(!j.extract)return null;
+    return {extract:j.extract,url:(j.content_urls&&j.content_urls.desktop&&j.content_urls.desktop.page)||('https://en.wikipedia.org/wiki/'+encodeURIComponent(title))};
+  }catch(e){return null;}
+}
+async function fetchGenreDesc(g){
+  const cache=loadDesc();if(cache[g])return cache[g];
+  let d=await wiki(g);
+  if(!d)d=await wiki(g+' (music)');
+  const res=d||{none:true};cache[g]=res;saveDesc(cache);return res;
+}
+function showGenrePopup(g){
+  const nd=GMAP[g];const p=$('#genrePopup');if(!nd||!p)return;
+  p.classList.add('on');
+  p.innerHTML='<button class="gp-close" title="Schließen">✕</button><h4></h4><div class="gp-sub">'+nd.count+' Song'+(nd.count===1?'':'s')+' in deiner Bibliothek</div><div class="gp-desc"></div>';
+  p.querySelector('h4').textContent=g;
+  const de=p.querySelector('.gp-desc');
+  p.querySelector('.gp-close').onclick=()=>p.classList.remove('on');
+  if(g==='(ohne Genre)'){de.textContent='Songs, deren Künstler (noch) keine Genres bei MusicBrainz hinterlegt haben.';return;}
+  de.textContent='Beschreibung wird geladen…';
+  fetchGenreDesc(g).then(d=>{
+    if(SEL!==g||!p.classList.contains('on'))return;
+    if(d&&d.extract){de.textContent=d.extract;const a=document.createElement('a');a.href=d.url;a.target='_blank';a.className='gp-more';a.textContent='→ Wikipedia';de.appendChild(document.createElement('br'));de.appendChild(a);}
+    else{de.innerHTML='Keine Kurzbeschreibung gefunden. <a class="gp-more" target="_blank" href="https://en.wikipedia.org/w/index.php?search='+encodeURIComponent(g)+'">Auf Wikipedia suchen</a>';}
+  });
+}
 
 /* ---------------- UI wiring ---------------- */
 function setupOpen(v){$('#setup').classList.toggle('on',v);}

@@ -305,25 +305,19 @@ function genresOfTrack(t){
   return set;
 }
 function colorFor(g){let h=0;for(let i=0;i<g.length;i++)h=(h*31+g.charCodeAt(i))>>>0;const hue=h%360;const sat=55+(h>>3)%30;const lig=52+(h>>6)%12;return 'hsl('+hue+','+sat+'%,'+lig+'%)';}
-function assignColors(){
-  // Verwandtschafts-Cluster via Label-Propagation auf den Kanten (deterministisch)
-  const adj={};GENRES.forEach(n=>adj[n.g]=[]);
-  EDGES.forEach(e=>{if(adj[e.a]&&adj[e.b]){adj[e.a].push(e.b);adj[e.b].push(e.a);}});
-  const order=GENRES.map(n=>n.g);
-  const label={};order.forEach(g=>label[g]=g);
-  for(let it=0;it<12;it++){let ch=false;for(const g of order){const cnt={};(adj[g]||[]).forEach(o=>{cnt[label[o]]=(cnt[label[o]]||0)+1;});let best=label[g],bw=0;for(const l in cnt){if(cnt[l]>bw||(cnt[l]===bw&&l<best)){bw=cnt[l];best=l;}}if(bw>0&&best!==label[g]){label[g]=best;ch=true;}}if(!ch)break;}
-  const groups={};order.forEach(g=>{(groups[label[g]]||(groups[label[g]]=[])).push(g);});
-  const keys=Object.keys(groups).sort((a,b)=>groups[b].length-groups[a].length);
-  const hueOf={};keys.forEach((k,i)=>{hueOf[k]=Math.round((i*137.508))%360;}); // goldener Winkel -> gut verteilte Farbtöne
-  keys.forEach(k=>{
-    const members=groups[k];
-    const hub=members.reduce((a,b)=>(GMAP[b].count>GMAP[a].count?b:a),members[0]);
-    const dist={};dist[hub]=0;const q=[hub];
-    while(q.length){const cur=q.shift();(adj[cur]||[]).forEach(o=>{if(label[o]===k&&dist[o]==null){dist[o]=dist[cur]+1;q.push(o);}});}
-    const hue=hueOf[k];
-    members.forEach(g=>{const d=(dist[g]==null?3:dist[g]);const L=Math.min(80,50+d*7);const S=Math.max(42,74-d*7);GMAP[g].color='hsl('+hue+','+S+'%,'+L+'%)';});
+let _colorFrame=0;
+// Farbe = gemessene Verwandtschaft in den HSL-Farbraum übersetzt:
+// die 2D-Relatedness-Einbettung (aus Co-Occurrence) -> X-Achse=Farbton, Y-Achse=Helligkeit.
+function colorByPosition(){
+  if(!GENRES.length)return;
+  let minX=1e9,maxX=-1e9,minY=1e9,maxY=-1e9;
+  GENRES.forEach(n=>{if(n.x<minX)minX=n.x;if(n.x>maxX)maxX=n.x;if(n.y<minY)minY=n.y;if(n.y>maxY)maxY=n.y;});
+  const w=Math.max(1,maxX-minX),h=Math.max(1,maxY-minY);
+  GENRES.forEach(n=>{
+    if(n.g==='(ohne Genre)')n.color='hsl(0,0%,48%)';
+    else{const hue=Math.round(((n.x-minX)/w)*340);const light=Math.round(46+((n.y-minY)/h)*24);n.color='hsl('+hue+',64%,'+light+'%)';}
+    const el=nodeEls[n.g];if(el){const t=el._tx||(el.querySelector&&el.querySelector('text'));if(t)t.style.fill=n.color;}
   });
-  const no=GMAP['(ohne Genre)'];if(no)no.color='hsl(0,0%,48%)';
 }
 function compute(){
   const gt={};           // g -> Set(trackId)
@@ -352,7 +346,6 @@ function compute(){
   Object.keys(co).forEach(k=>{const [a,b]=k.split('\u0001');if(!GMAP[a]||!GMAP[b])return;(nbr[a]||(nbr[a]=[])).push({o:b,w:co[k]});(nbr[b]||(nbr[b]=[])).push({o:a,w:co[k]});});
   const eset={};EDGES=[];
   Object.keys(nbr).forEach(a=>{nbr[a].sort((x,y)=>y.w-x.w);nbr[a].slice(0,6).forEach(e=>{const key=a<e.o?a+'\u0001'+e.o:e.o+'\u0001'+a;if(!eset[key]){eset[key]=1;EDGES.push({a,b:e.o,w:e.w});}});});
-  assignColors();
   // Positionen: bestehende Knoten behalten ihre Lage, neue starten nahe der Mitte
   const _cx=stageW()/2,_cy=stageH()/2;let _anyOld=false;
   GENRES.forEach(n=>{const o=_old[n.g];if(o&&isFinite(o.x)){n.x=o.x;n.y=o.y;n.vx=o.vx||0;n.vy=o.vy||0;n._new=false;_anyOld=true;}else{n._new=true;}});
@@ -401,12 +394,14 @@ function render(){
     g.addEventListener('pointermove',e=>moveTip(e));
     g.addEventListener('pointerleave',hideTip);
   });
+  colorByPosition();
   applyVB();
 }
 function renderPositions(){
   if(!gNodes)return;
   GENRES.forEach(nd=>{const g=nodeEls[nd.g];if(g)g.setAttribute('transform','translate('+nd.x.toFixed(1)+','+nd.y.toFixed(1)+')');});
   EDGES.forEach(e=>{const a=GMAP[e.a],b=GMAP[e.b];if(e._el&&a&&b){e._el.setAttribute('x1',a.x);e._el.setAttribute('y1',a.y);e._el.setAttribute('x2',b.x);e._el.setAttribute('y2',b.y);}});
+  if((++_colorFrame%15)===0)colorByPosition();
 }
 function applyVB(){if(gRoot)gRoot.setAttribute('transform','translate('+VB.x+','+VB.y+') scale('+VB.k+')');}
 

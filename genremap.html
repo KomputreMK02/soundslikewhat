@@ -96,6 +96,7 @@
     <input id="client" class="txt" placeholder="Client ID" style="min-width:260px">
     <span class="msg">Scopes: Bibliothek lesen · Playlists lesen</span>
   </div>
+  <div class="msg" style="margin-top:8px">Genres kommen von <a href="https://musicbrainz.org" target="_blank">MusicBrainz</a> (offene Datenbank, <b>kein Key nötig</b>) – Spotify liefert keine Genres mehr.</div>
 </div>
 
 <div id="bar">
@@ -134,7 +135,7 @@
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const API='https://api.spotify.com/v1';
 const SCOPES='user-library-read playlist-read-private playlist-read-collaborative';
-const K={tok:'gnm_tok',client:'gnm_client',pkce:'gnm_pkce',artists:'gnm_artists_v1',tracks:'gnm_tracks_v1',complete:'gnm_complete'};
+const K={tok:'gnm_tok',client:'gnm_client',pkce:'gnm_pkce',artists:'gnm_art3',tracks:'gnm_tracks_v1',complete:'gnm_done2',lfm:'gnm_lfm'};
 const REDIRECT=location.origin+location.pathname;
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 function prog(t,frac){const p=$('#prog');if(p)p.textContent=t||'';const pb=$('#progbar');if(pb){pb.classList.toggle('on',frac!=null);if(frac!=null)pb.querySelector('i').style.width=Math.round(frac*100)+'%';}}
@@ -179,6 +180,35 @@ async function api(url){
   return null;
 }
 
+/* ---------------- Genre-Quelle: MusicBrainz (kein Key) ---------------- */
+const TAG_BLOCK=new Set(['seen live','favorite','favorites','favourite','favourites','my favorite','my favorites','my favourite','my favourites','favorite songs','love','loved','awesome','beautiful','spotify','best','good','cool','nice','amazing','under 2000 listeners','albums i own','want to see live','my music','all','epic','perfect','masterpiece','american','british','english','german','french','swedish','canadian','australian','usa','uk','male vocalists','female vocalists','male vocalist','female vocalist','vocalist','vocal','band','music','other']);
+function isGenreTag(t){if(!t||t.length<2)return false;if(TAG_BLOCK.has(t))return false;if(/^(19|20)?\d0s$/.test(t))return false;if(/^\d{4}$/.test(t))return false;return true;}
+function cleanTags(tags){const m={};(tags||[]).forEach(x=>{const n=(x.name||'').toLowerCase().trim();if(n)m[n]=Math.max(m[n]||0,+x.count||0);});return Object.keys(m).filter(isGenreTag).sort((x,y)=>m[y]-m[x]).slice(0,6);}
+async function mbGet(url){
+  for(let i=0;i<3;i++){
+    let r;try{r=await fetch(url);}catch(e){await sleep(1600);continue;}
+    if(r.status>=500){await sleep(1800);continue;}
+    if(!r.ok)return {};
+    try{return await r.json();}catch(e){await sleep(1200);continue;}
+  }
+  throw new Error('mbfail');
+}
+async function mbGenres(name){
+  const base='https://musicbrainz.org/ws/2/';
+  const q=encodeURIComponent('artist:"'+(name||'').replace(/"/g,'')+'"');
+  const j=await mbGet(base+'artist?fmt=json&limit=1&query='+q);
+  await sleep(900);
+  if(!j.artists||!j.artists.length)return [];
+  const a=j.artists[0];
+  if((a.score||0)<80)return cleanTags(a.tags||[]);
+  const jj=await mbGet(base+'artist/'+a.id+'?fmt=json&inc=genres+tags');
+  await sleep(900);
+  const m={};
+  (jj.genres||[]).forEach(x=>{const n=(x.name||'').toLowerCase().trim();if(n)m[n]=Math.max(m[n]||0,(+x.count||0)+100);});
+  (jj.tags||[]).forEach(x=>{const n=(x.name||'').toLowerCase().trim();if(n)m[n]=Math.max(m[n]||0,+x.count||0);});
+  return Object.keys(m).filter(isGenreTag).sort((x,y)=>m[y]-m[x]).slice(0,6);
+}
+
 /* ---------------- Datenmodell ---------------- */
 let TRACKS=[];            // {id,name,artists:[{id,name}]}
 let ARTISTS={};           // id -> {name,genres:[...]}
@@ -212,21 +242,20 @@ async function fetchPlaylists(push){
   }
 }
 async function fetchArtistGenres(){
-  const need=new Set();
-  TRACKS.forEach(t=>t.artists.forEach(a=>{if(a.id&&!(ARTISTS[a.id]&&ARTISTS[a.id].genres))need.add(a.id);}));
-  const ids=[...need];const total=ids.length;let done=0;
-  for(const id of ids){
-    if(cancelScan)return;
-    const r=await api(API+'/artists/'+id);
-    if(r&&r.ok){const j=await r.json();ARTISTS[id]={name:j.name,genres:Array.isArray(j.genres)?j.genres:[]};}
-    else{ARTISTS[id]=ARTISTS[id]||{name:'',genres:[]};}
+  const nameById={};
+  TRACKS.forEach(t=>t.artists.forEach(a=>{if(a.id&&a.name)nameById[a.id]=a.name;}));
+  const need=Object.keys(nameById).filter(id=>!(ARTISTS[id]&&ARTISTS[id].genres));
+  const total=need.length;let done=0,fails=0;
+  for(const id of need){
+    if(cancelScan)return fails;
+    try{const g=await mbGenres(nameById[id]);ARTISTS[id]={name:nameById[id],genres:g||[]};}
+    catch(e){fails++;}
     done++;
-    if(done%25===0)saveArtists();
-    if(done%50===0){try{compute();render();buildList();}catch(e){}}
-    prog('Künstler-Genres: '+done+'/'+total,total?done/total:1);
-    await sleep(110);
+    if(done%10===0)saveArtists();
+    if(done%20===0){try{compute();render();buildList();}catch(e){}}
+    prog('Genres (MusicBrainz): '+done+'/'+total+(fails?' ('+fails+' Fehler – werden später erneut versucht)':''),total?done/total:1);
   }
-  saveArtists();
+  saveArtists();return fails;
 }
 async function scan(full){
   if(!await ensureTok()){prog('Erst verbinden.');return;}
@@ -237,10 +266,10 @@ async function scan(full){
   await fetchLiked(push);
   await fetchPlaylists(push);
   saveTracks();
-  prog('Songs gesamt: '+TRACKS.length+' – lade Genres…');
-  await fetchArtistGenres();
+  prog('Songs gesamt: '+TRACKS.length+' – lade Genres (MusicBrainz)…');
+  const _fails=await fetchArtistGenres();
   compute();render();buildList();
-  if(!cancelScan)localStorage.setItem(K.complete,'1');
+  if(!cancelScan&&!_fails)localStorage.setItem(K.complete,'1');
   prog(GENRES.length+' Genres · '+TRACKS.length+' Songs ✓');
   $('#btnScan').disabled=false;$('#btnRefresh').disabled=false;$('#search').disabled=false;
   $('#hint').style.display='none';

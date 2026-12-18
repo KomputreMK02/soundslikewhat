@@ -92,6 +92,19 @@
   #genrePopup .gp-more{display:inline-block;margin-top:7px;font-size:11px}
   #genrePopup .gp-close{position:absolute;right:7px;top:6px;cursor:pointer;color:var(--sub);font-size:14px;border:0;background:none;padding:2px 7px}
   #genrePopup .gp-close:hover{color:#fff}
+  /* Legende */
+  #legend{position:absolute;right:14px;top:14px;width:234px;max-height:72%;overflow:auto;background:rgba(10,10,16,.96);border:1px solid var(--line);border-radius:11px;padding:10px 12px;display:none;z-index:9;box-shadow:0 8px 28px rgba(0,0,0,.5)}
+  #legend.on{display:block}
+  #legend h4{margin:0 0 6px;font-size:13px;color:var(--accent)}
+  #legend .lg-expl{font-size:11px;color:var(--sub);line-height:1.5;margin-bottom:9px}
+  #legend .lg-cap{font-size:11px;color:var(--sub);margin:0 0 4px}
+  #legend .lg-row{display:flex;align-items:center;gap:8px;padding:3px 0;font-size:12px;cursor:pointer}
+  #legend .lg-row:hover{color:#fff}
+  #legend .lg-sw{width:13px;height:13px;border-radius:3px;flex:0 0 auto;border:1px solid #0006}
+  #legend .lg-nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #legend .lg-ct{color:var(--sub);font-size:11px}
+  #legend .gp-close{position:absolute;right:7px;top:6px;cursor:pointer;color:var(--sub);font-size:14px;border:0;background:none;padding:2px 7px}
+  #legend .gp-close:hover{color:#fff}
 </style>
 </head>
 <body>
@@ -124,6 +137,7 @@
   <button id="btnRefresh" disabled title="Nur neue Künstler nachladen">Aktualisieren</button>
   <input id="search" class="txt grow" placeholder="Genre suchen…" style="max-width:260px" disabled>
   <button id="btnView">Ansicht: Graph</button>
+  <button id="btnLegend">Legende</button>
   <span class="grow"></span>
   <div id="progbar"><i></i></div>
   <span id="prog"></span>
@@ -136,6 +150,7 @@
     <div id="songlist"></div>
     <div id="tip"></div>
     <div id="genrePopup"></div>
+    <div id="legend"></div>
     <div id="hint">
       <b>genre map</b><br>
       Verbinde dich mit Spotify und scanne deine Bibliothek.<br>
@@ -350,7 +365,7 @@ function compute(){
   GENRES.sort((a,b)=>b.count-a.count);
   const _old=GMAP||{};GMAP={};GENRES.forEach(n=>GMAP[n.g]=n);
   const maxc=GENRES.length?GENRES[0].count:1;
-  GENRES.forEach(n=>{n.fs=Math.max(9,Math.min(120,n.count*1.15));n.r=n.fs*0.6+3;});
+  GENRES.forEach(n=>{n.fs=Math.max(9,Math.min(120,n.count*1.15));n.r=Math.min(170,Math.max(n.fs*0.7,n.g.length*n.fs*0.27))+5;});
   // Kanten: pro Genre die stärksten Nachbarn (Top 6), dedupe
   const nbr={};
   Object.keys(co).forEach(k=>{const [a,b]=k.split('\u0001');if(!GMAP[a]||!GMAP[b])return;(nbr[a]||(nbr[a]=[])).push({o:b,w:co[k]});(nbr[b]||(nbr[b]=[])).push({o:a,w:co[k]});});
@@ -371,14 +386,14 @@ function stageH(){return $('#stage').clientHeight||600;}
 function startSim(){alpha=1;if(!RAF)loop();}
 function step(){
   const cx=stageW()/2, cy=stageH()/2, n=GENRES.length;
-  // Abstoßung (Barnes-Hut wäre schöner, O(n^2) reicht für < ~500)
-  for(let i=0;i<n;i++){const a=GENRES[i];for(let j=i+1;j<n;j++){const b=GENRES[j];let dx=a.x-b.x,dy=a.y-b.y,d2=dx*dx+dy*dy||0.01;const minD=a.r+b.r+6;let f=1400/d2;if(d2<minD*minD){f+=(minD-Math.sqrt(d2))*0.06/Math.sqrt(d2);}const fx=dx*f,fy=dy*f;a.vx+=fx;a.vy+=fy;b.vx-=fx;b.vy-=fy;}}
-  // Kanten anziehen (stärkere Co-Occurrence => näher)
-  EDGES.forEach(e=>{const a=GMAP[e.a],b=GMAP[e.b];if(!a||!b)return;let dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy)||0.01;const target=70+120/(1+e.w);const s=Math.min(0.08,0.01+e.w*0.004);const f=(d-target)*s/d;a.vx+=dx*f;a.vy+=dy*f;b.vx-=dx*f;b.vy-=dy*f;});
-  // Zentrumsgravitation
-  GENRES.forEach(nd=>{nd.vx+=(cx-nd.x)*0.004;nd.vy+=(cy-nd.y)*0.004;});
-  // Integration
-  GENRES.forEach(nd=>{if(nd===DRAG)return;nd.vx*=0.86;nd.vy*=0.86;nd.x+=nd.vx*alpha;nd.y+=nd.vy*alpha;});
+  // Abstoßung (stärker => mehr Luft zwischen den Namen)
+  for(let i=0;i<n;i++){const a=GENRES[i];for(let j=i+1;j<n;j++){const b=GENRES[j];let dx=a.x-b.x,dy=a.y-b.y,d2=dx*dx+dy*dy||0.01;const minD=a.r+b.r+14;let f=2600/d2;if(d2<minD*minD){f+=(minD-Math.sqrt(d2))*0.08/Math.sqrt(d2);}const fx=dx*f,fy=dy*f;a.vx+=fx;a.vy+=fy;b.vx-=fx;b.vy-=fy;}}
+  // Kanten anziehen (länger + weicher => lockerer, weniger "Seilspannung")
+  EDGES.forEach(e=>{const a=GMAP[e.a],b=GMAP[e.b];if(!a||!b)return;let dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy)||0.01;const target=120+160/(1+e.w);const s=Math.min(0.028,0.005+e.w*0.0018);const f=(d-target)*s/d;a.vx+=dx*f;a.vy+=dy*f;b.vx-=dx*f;b.vy-=dy*f;});
+  // Zentrumsgravitation (etwas schwächer)
+  GENRES.forEach(nd=>{nd.vx+=(cx-nd.x)*0.0032;nd.vy+=(cy-nd.y)*0.0032;});
+  // Integration (mehr Dämpfung => weniger Nachschwingen)
+  GENRES.forEach(nd=>{if(nd===DRAG)return;nd.vx*=0.83;nd.vy*=0.83;nd.x+=nd.vx*alpha;nd.y+=nd.vy*alpha;});
 }
 function loop(){step();step();alpha*=0.994;if(alpha<0.02)alpha=0.02;renderPositions();RAF=requestAnimationFrame(loop);}
 
@@ -506,7 +521,7 @@ function buildSongList(){
 }
 let _lastListR=0;
 function maybeListRefresh(){if(viewMode!=='list')return;const n=Date.now();if(n-_lastListR>1200){_lastListR=n;buildSongList();}}
-function refreshViews(){try{compute();render();buildList();if(viewMode==='list')buildSongList();}catch(e){}}
+function refreshViews(){try{compute();render();buildList();if(viewMode==='list')buildSongList();const lg=$('#legend');if(lg&&lg.classList.contains('on'))buildLegend();}catch(e){}}
 
 /* ---------------- Genre-Beschreibung (Wikipedia) ---------------- */
 function loadDesc(){try{return JSON.parse(localStorage.getItem('gnm_desc_v1'))||{};}catch(e){return {};}}
@@ -541,6 +556,19 @@ function showGenrePopup(g){
   });
 }
 
+/* ---------------- Legende ---------------- */
+function buildLegend(){
+  const el=$('#legend');if(!el)return;
+  const top=GENRES.filter(n=>n.g!=='(ohne Genre)').slice(0,16);
+  let html='<button class="gp-close" title="Schließen">✕</button><h4>Legende</h4>'
+   +'<div class="lg-expl"><b>Größe</b> = Anzahl Songs im Genre.<br><b>Farbe</b> = Lage im Verwandtschaftsraum: waagerecht → Farbton, senkrecht → Helligkeit. Genres mit ähnlicher Farbe (und Nähe) sind verwandt.</div>'
+   +'<div class="lg-cap">Deine größten Genres:</div>';
+  html+=top.map(n=>'<div class="lg-row" data-g="'+encodeURIComponent(n.g)+'"><span class="lg-sw" style="background:'+n.color+'"></span><span class="lg-nm">'+esc(n.g)+'</span><span class="lg-ct">'+n.count+'</span></div>').join('')||'<div class="lg-cap">– noch keine Genres –</div>';
+  el.innerHTML=html;
+  el.querySelector('.gp-close').onclick=()=>el.classList.remove('on');
+}
+function toggleLegend(){const el=$('#legend');if(!el)return;const on=!el.classList.contains('on');el.classList.toggle('on',on);if(on)buildLegend();}
+
 /* ---------------- UI wiring ---------------- */
 function setupOpen(v){$('#setup').classList.toggle('on',v);}
 function updUI(){const on=!!(tok()&&tok().access_token);$('#pill').className='pill '+(on?'on':'off');$('#pill').textContent=on?'verbunden':'getrennt';$('#btnScan').disabled=!on;$('#btnRefresh').disabled=!on||!TRACKS.length;$('#search').disabled=!GENRES.length;$('#btnConnect').textContent=on?'neu verbinden':'Mit Spotify verbinden';}
@@ -553,6 +581,8 @@ $('#btnRefresh').onclick=()=>scan(false);
 $('#btnLogout').onclick=()=>{localStorage.removeItem(K.tok);updUI();prog('Getrennt.');};
 $('#search').oninput=()=>buildList();
 $('#btnView').onclick=()=>setView(viewMode==='graph'?'list':'graph');
+$('#btnLegend').onclick=toggleLegend;
+$('#legend').onclick=e=>{const r=e.target.closest&&e.target.closest('.lg-row');if(r&&r.dataset.g)selectGenre(decodeURIComponent(r.dataset.g),true);};
 $('#songlist').onclick=e=>{const r=e.target.closest&&e.target.closest('.srow');if(r&&r.dataset.id)playTrack(r.dataset.id);};
 $('#sideToggle').onclick=()=>$('#side').classList.toggle('on');
 window.addEventListener('resize',()=>{if(GENRES.length){/* keep */}});

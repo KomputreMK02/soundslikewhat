@@ -368,7 +368,7 @@ function compute(){
   GENRES.sort((a,b)=>b.count-a.count);
   const _old=GMAP||{};GMAP={};GENRES.forEach(n=>GMAP[n.g]=n);
   const maxc=GENRES.length?GENRES[0].count:1;
-  GENRES.forEach(n=>{n.fs=Math.max(10,Math.min(40,10+4.2*Math.log2(n.count+1)));n.r=Math.min(150,Math.max(n.fs*0.7,n.g.length*n.fs*0.3))+5;});
+  GENRES.forEach(n=>{n.fs=Math.max(10,Math.min(72,Math.pow(n.count,0.85)*2));n.r=Math.min(180,Math.max(n.fs*0.7,n.g.length*n.fs*0.3))+5;});
   // Kanten: pro Genre die stärksten Nachbarn (Top 6), dedupe
   const nbr={};
   Object.keys(co).forEach(k=>{const [a,b]=k.split('\u0001');if(!GMAP[a]||!GMAP[b])return;(nbr[a]||(nbr[a]=[])).push({o:b,w:co[k]});(nbr[b]||(nbr[b]=[])).push({o:a,w:co[k]});});
